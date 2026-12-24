@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::RwLock;
+use tokio::sync::{RwLock, Semaphore};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -23,6 +23,7 @@ pub struct AppState {
     pub stream_cache: TtlCache<ExtractedStream>,
     pub sessions: RwLock<HashMap<String, UserSession>>,
     pub oauth_states: RwLock<HashMap<String, Instant>>,
+    pub ytdlp_semaphore: Semaphore,
 }
 
 impl AppState {
@@ -51,6 +52,7 @@ impl AppState {
             stream_cache: TtlCache::new(Duration::from_secs(3600)),
             sessions: RwLock::new(HashMap::new()),
             oauth_states: RwLock::new(HashMap::new()),
+            ytdlp_semaphore: Semaphore::new(1),
         })
     }
 

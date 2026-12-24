@@ -333,6 +333,18 @@ pub async fn extract_via_ytdlp(
     state: &Arc<AppState>,
     video_id: &str,
 ) -> Result<ExtractedStream, AppError> {
+    let _permit = state
+        .ytdlp_semaphore
+        .acquire()
+        .await
+        .map_err(|_| AppError::Internal("Extractor queue unavailable".to_string()))?;
+
+    if let Some(cached) = state.stream_cache.get(video_id).await {
+        if cached.is_full_range {
+            return Ok(cached);
+        }
+    }
+
     let url = format!("https://www.youtube.com/watch?v={}", video_id);
     let output = Command::new(&state.config.ytdlp_path)
         .args([
