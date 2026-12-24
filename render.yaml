@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: youtoo
+    runtime: docker
+    plan: free
+    envVars:
+      - key: PORT
+        value: 3000
+      - key: DEFAULT_REGION
+        value: VN
+      - key: YTDLP_PATH
+        value: yt-dlp
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        value: https://youtoo.onrender.com/auth/callback
+      - key: SESSION_SECRET
+        generateValue: true
