@@ -346,22 +346,26 @@ pub async fn extract_via_ytdlp(
     }
 
     let url = format!("https://www.youtube.com/watch?v={}", video_id);
-    let output = Command::new(&state.config.ytdlp_path)
-        .args([
-            "-j",
-            "-4",
-            "--no-warnings",
-            "--no-playlist",
-            "--skip-download",
-            "--no-check-certificates",
-            "--socket-timeout",
-            "10",
-            "--js-runtimes",
-            "node",
-            "--extractor-args",
-            "youtube:skip=hls,translated_subs",
-            &url,
-        ])
+    let mut cmd = Command::new(&state.config.ytdlp_path);
+    cmd.args([
+        "-j",
+        "-4",
+        "--no-warnings",
+        "--no-playlist",
+        "--skip-download",
+        "--no-check-certificates",
+        "--socket-timeout",
+        "10",
+        "--js-runtimes",
+        "node",
+        "--extractor-args",
+        "youtube:skip=hls,translated_subs",
+    ]);
+    if let Some(ref cookies) = state.config.ytdlp_cookies_path {
+        cmd.args(["--cookies", cookies]);
+    }
+    let output = cmd
+        .arg(&url)
         .output()
         .await
         .map_err(|e| {

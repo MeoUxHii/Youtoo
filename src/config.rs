@@ -10,6 +10,7 @@ pub struct Config {
     pub session_secret: String,
     pub default_region: String,
     pub ytdlp_path: String,
+    pub ytdlp_cookies_path: Option<String>,
 }
 
 impl Config {
@@ -27,6 +28,7 @@ impl Config {
             .unwrap_or_else(|_| "youtoo-dev-session-secret-change-me".to_string());
         let default_region = env::var("DEFAULT_REGION").unwrap_or_else(|_| "VN".to_string());
         let ytdlp_path = resolve_ytdlp_path(env::var("YTDLP_PATH").unwrap_or_else(|_| "yt-dlp".to_string()));
+        let ytdlp_cookies_path = resolve_cookies_path();
 
         Self {
             port,
@@ -37,6 +39,7 @@ impl Config {
             session_secret,
             default_region,
             ytdlp_path,
+            ytdlp_cookies_path,
         }
     }
 
@@ -71,4 +74,35 @@ fn resolve_ytdlp_path(configured: String) -> String {
         }
     }
     configured
+}
+
+fn resolve_cookies_path() -> Option<String> {
+    use base64::Engine;
+
+    if let Ok(b64) = env::var("YTDLP_COOKIES_B64") {
+        let trimmed = b64.trim();
+        if !trimmed.is_empty() {
+            if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(trimmed) {
+                let target = env::temp_dir().join("youtoo_cookies.txt");
+                if std::fs::write(&target, bytes).is_ok() {
+                    return Some(target.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+
+    if let Ok(path) = env::var("YTDLP_COOKIES_PATH") {
+        let trimmed = path.trim();
+        if !trimmed.is_empty() && std::path::Path::new(trimmed).exists() {
+            return Some(trimmed.to_string());
+        }
+    }
+
+    for candidate in ["/etc/secrets/cookies.txt", "cookies.txt"] {
+        if std::path::Path::new(candidate).exists() {
+            return Some(candidate.to_string());
+        }
+    }
+
+    None
 }

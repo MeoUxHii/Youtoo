@@ -42,6 +42,10 @@ async fn main() {
         Err(err) => warn!("yt-dlp check warning: {}", err),
     }
 
+    if let Some(ref cookies) = config.ytdlp_cookies_path {
+        info!("yt-dlp cookies loaded from {}", cookies);
+    }
+
     if !config.youtube_api_configured() {
         warn!("YOUTUBE_API_KEY is not set; search will fall back to yt-dlp");
     }
