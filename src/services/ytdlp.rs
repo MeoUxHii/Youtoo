@@ -4,7 +4,9 @@ use crate::state::AppState;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::process::Command;
+use tracing::{info, warn};
 
 const INNERTUBE_PLAYER_URL: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
 const ANDROID_UA: &str = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip";
@@ -55,6 +57,29 @@ fn parse_mime_parts(raw_mime: &str) -> (String, String, String) {
     (base, ext, codecs)
 }
 
+fn load_cookie_header(path: &str) -> Option<String> {
+    let content = std::fs::read_to_string(path).ok()?;
+    let mut pairs = Vec::new();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let parts: Vec<&str> = trimmed.split('\t').collect();
+        if parts.len() >= 7 {
+            let domain = parts[0];
+            if domain.contains("youtube.com") || domain.contains("google.com") {
+                pairs.push(format!("{}={}", parts[5], parts[6]));
+            }
+        }
+    }
+    if pairs.is_empty() {
+        None
+    } else {
+        Some(pairs.join("; "))
+    }
+}
+
 async fn extract_via_innertube(
     state: &Arc<AppState>,
     video_id: &str,
@@ -99,16 +124,23 @@ async fn extract_via_innertube(
         )
     };
 
-    let resp = state
+    let mut req = state
         .stream_http
         .post(INNERTUBE_PLAYER_URL)
+        .timeout(Duration::from_secs(8))
         .header(reqwest::header::USER_AGENT, ua)
-        .json(&body)
-        .send()
-        .await
-        .ok()?;
+        .json(&body);
+
+    if let Some(ref cookies_path) = state.config.ytdlp_cookies_path {
+        if let Some(cookie_hdr) = load_cookie_header(cookies_path) {
+            req = req.header(reqwest::header::COOKIE, cookie_hdr);
+        }
+    }
+
+    let resp = req.send().await.ok()?;
 
     if !resp.status().is_success() {
+        warn!("InnerTube {} HTTP {}", client_kind, resp.status());
         return None;
     }
 
@@ -119,6 +151,7 @@ async fn extract_via_innertube(
         .and_then(|s| s.as_str())
         .unwrap_or("");
     if status != "OK" {
+        warn!("InnerTube {} playability status={} for {}", client_kind, status, video_id);
         return None;
     }
 
@@ -347,6 +380,7 @@ pub async fn extract_via_ytdlp(
 
     let url = format!("https://www.youtube.com/watch?v={}", video_id);
     let mut cmd = Command::new(&state.config.ytdlp_path);
+    cmd.kill_on_drop(true);
     cmd.args([
         "-j",
         "-4",
@@ -356,18 +390,18 @@ pub async fn extract_via_ytdlp(
         "--no-check-certificates",
         "--socket-timeout",
         "10",
-        "--js-runtimes",
-        "node",
         "--extractor-args",
-        "youtube:skip=hls,translated_subs",
+        "youtube:player_client=tv,android,web;skip=hls,translated_subs",
     ]);
     if let Some(ref cookies) = state.config.ytdlp_cookies_path {
         cmd.args(["--cookies", cookies]);
     }
-    let output = cmd
-        .arg(&url)
-        .output()
+    let output = tokio::time::timeout(Duration::from_secs(22), cmd.arg(&url).output())
         .await
+        .map_err(|_| {
+            warn!("yt-dlp timed out for {}", video_id);
+            AppError::Upstream("Stream extraction timed out. Please retry.".to_string())
+        })?
         .map_err(|e| {
             AppError::Internal(format!(
                 "Failed to execute yt-dlp ({}): {}",
@@ -377,11 +411,13 @@ pub async fn extract_via_ytdlp(
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
+        warn!("yt-dlp failed for {}: {}", video_id, stderr.trim());
         return Err(AppError::Upstream(format!(
             "yt-dlp extraction failed: {}",
             stderr.trim()
         )));
     }
+    info!("yt-dlp extracted {} successfully", video_id);
 
     let info: Value = serde_json::from_slice(&output.stdout)
         .map_err(|e| AppError::Upstream(format!("Failed to parse yt-dlp JSON: {}", e)))?;
