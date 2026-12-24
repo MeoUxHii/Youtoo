@@ -2,6 +2,7 @@
 .env
 .env.render
 cookies.txt
+*cookies*.txt
 *.log
 .DS_Store
 Thumbs.db
